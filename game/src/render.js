@@ -1,9 +1,17 @@
-// The painter: a night castle arena, two knights duelling, and a HUD dense
-// enough to read at thumbnail size. Knights are drawn from primitives (no
-// assets), with a distinct silhouette per knight and a visible pose per
-// move, so a still frame shows who is doing what. Health bars carry big
-// numbers; the timer is the biggest number on the screen.
+// The painter, now in true 3D: a night castle arena rendered with Three.js
+// (WebGL, vendored — no network), two knights built from primitives, real
+// lights and shadows, and a 2D HUD overlay for the bars, timer and text.
+// The game logic is untouched — only the rendering went 3D. Knights are
+// still drawn from primitives (no assets), with a distinct silhouette per
+// knight and a visible pose per move, so a still frame shows who is doing
+// what. Health bars carry big numbers; the timer is the biggest number on
+// the screen.
+//
+// 2D -> 3D mapping: the playfield is 1280x720 with the ground at y=600.
+// In 3D, x is centred on 0, y is height above the ground (up positive),
+// and z is depth (0 at the fighters, negative behind them).
 
+import * as THREE from '../vendor/three.module.min.js';
 import { FIELD, FIGHTER, PALETTE, FONT, FONT_BODY, ROUND_SECONDS, ROUNDS_TO_WIN } from './config.js';
 
 export const SCREEN_TITLE = 0;
@@ -15,18 +23,385 @@ const W = FIELD.width;
 const H = FIELD.height;
 const GROUND = FIELD.groundY;
 
-export function createRenderer(canvas) {
-  const ctx = canvas.getContext('2d');
-  let stars = null;
+/** 2D playfield x -> 3D x (arena centre is 0). */
+const toX = (x) => x - W / 2;
+/** 2D playfield y (down positive, ground at 600) -> 3D height (up positive, ground at 0). */
+const toY = (y) => GROUND - y;
 
-  function ensureStars(random) {
-    if (stars) return;
-    stars = [];
-    for (let i = 0; i < 90; i++) {
-      stars.push({ x: random ? random() * W : Math.random() * W, y: Math.random() * 380, r: Math.random() * 1.6 + 0.4, a: 0.35 + Math.random() * 0.6 });
+/** A stone-tile texture for the ground, painted on a canvas (no assets). */
+function stoneTexture() {
+  const c = document.createElement('canvas');
+  c.width = 512;
+  c.height = 256;
+  const g = c.getContext('2d');
+  g.fillStyle = '#3a2c50';
+  g.fillRect(0, 0, 512, 256);
+  g.strokeStyle = 'rgba(0,0,0,0.45)';
+  g.lineWidth = 3;
+  for (let y = 0; y <= 256; y += 64) {
+    g.beginPath();
+    g.moveTo(0, y);
+    g.lineTo(512, y);
+    g.stroke();
+  }
+  for (let row = 0; row < 4; row++) {
+    const off = row % 2 ? 64 : 0;
+    for (let x = off; x <= 512; x += 128) {
+      g.beginPath();
+      g.moveTo(x, row * 64);
+      g.lineTo(x, row * 64 + 64);
+      g.stroke();
     }
   }
-  ensureStars();
+  g.fillStyle = 'rgba(255,255,255,0.04)';
+  for (let i = 0; i < 40; i++) g.fillRect(Math.random() * 512, Math.random() * 256, 30 + Math.random() * 60, 3);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.repeat.set(3, 1);
+  return tex;
+}
+
+/** Build one knight from primitives. Returns { group, parts, mats }.
+ * Local space: origin at the feet, the knight faces +x, up is +y.
+ * `f` carries the fighter's colours. */
+function buildKnight(f) {
+  const steel = new THREE.MeshStandardMaterial({ color: 0xd8dce6, metalness: 0.65, roughness: 0.4 });
+  const steelDark = new THREE.MeshStandardMaterial({ color: 0x9aa0b4, metalness: 0.65, roughness: 0.5 });
+  const mainMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(f.color), metalness: 0.3, roughness: 0.55 });
+  const darkMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(f.dark), metalness: 0.3, roughness: 0.55 });
+  const goldMat = new THREE.MeshStandardMaterial({ color: 0xc9a227, metalness: 0.9, roughness: 0.3 });
+  const bladeMat = new THREE.MeshStandardMaterial({ color: 0xeef1f6, metalness: 0.95, roughness: 0.15 });
+  const gripMat = new THREE.MeshStandardMaterial({ color: 0x4a3220, metalness: 0.1, roughness: 0.9 });
+  const visorMat = new THREE.MeshStandardMaterial({ color: 0x1a1a1a, metalness: 0.4, roughness: 0.6 });
+  const mats = { steel, steelDark, mainMat, darkMat, goldMat, bladeMat, gripMat, visorMat };
+
+  const g = new THREE.Group();
+  const body = new THREE.Group();
+  g.add(body);
+
+  const add = (mesh, parent = body) => {
+    mesh.castShadow = true;
+    mesh.receiveShadow = true;
+    parent.add(mesh);
+    return mesh;
+  };
+
+  // Greaves (armoured legs) + sabatons (boots). Each leg is its own pivot
+  // at the hip so walking can swing them.
+  const legL = new THREE.Group();
+  legL.position.set(-9, 62, 0);
+  const legR = new THREE.Group();
+  legR.position.set(9, 62, 0);
+  body.add(legL, legR);
+  for (const leg of [legL, legR]) {
+    const shin = new THREE.Mesh(new THREE.CylinderGeometry(7, 8, 58, 10), steelDark);
+    shin.position.y = -29;
+    add(shin, leg);
+    const boot = new THREE.Mesh(new THREE.BoxGeometry(15, 8, 22), steel);
+    boot.position.set(3, -58, 3);
+    add(boot, leg);
+  }
+
+  // Breastplate: a steel box, with a tabard in the knight's colour down the
+  // front face so the two knights stay distinct.
+  const chest = new THREE.Mesh(new THREE.BoxGeometry(44, 52, 26), steel);
+  chest.position.set(0, 88, 0);
+  add(chest);
+  const tabard = new THREE.Mesh(new THREE.BoxGeometry(4, 46, 20), mainMat);
+  tabard.position.set(21, 84, 0);
+  add(tabard);
+  // Belt.
+  const belt = new THREE.Mesh(new THREE.BoxGeometry(46, 8, 28), darkMat);
+  belt.position.set(0, 62, 0);
+  add(belt);
+  // Gorget (steel collar).
+  const gorget = new THREE.Mesh(new THREE.CylinderGeometry(13, 16, 8, 12), steelDark);
+  gorget.position.set(0, 112, 0);
+  add(gorget);
+
+  // Pauldrons (shoulder plates).
+  for (const px of [-19, 19]) {
+    const p = new THREE.Mesh(new THREE.SphereGeometry(12, 14, 10), steel);
+    p.position.set(px, 110, 0);
+    p.scale.set(1, 0.85, 1);
+    add(p);
+  }
+
+  // Helm: a steel dome, a visor slit, a plume in the knight's colour.
+  const helm = new THREE.Mesh(new THREE.SphereGeometry(17, 18, 14), steel);
+  helm.position.set(2, 134, 0);
+  helm.scale.set(1, 1.05, 0.95);
+  add(helm);
+  const visor = new THREE.Mesh(new THREE.BoxGeometry(4, 4, 30), visorMat);
+  visor.position.set(16, 132, 0);
+  add(visor);
+  const plume = new THREE.Mesh(new THREE.ConeGeometry(5, 20, 8), mainMat);
+  plume.position.set(-2, 156, 0);
+  plume.rotation.z = 0.5;
+  add(plume);
+
+  // Sword arm: a pivot at the right shoulder. The arm hangs down-forward;
+  // the sword is in the hand, pointing forward when the pivot is at rest.
+  const armR = new THREE.Group();
+  armR.position.set(19, 106, 0);
+  body.add(armR);
+  const upperArm = new THREE.Mesh(new THREE.CylinderGeometry(6, 5, 26, 8), steelDark);
+  upperArm.position.set(6, -10, 0);
+  upperArm.rotation.z = -0.5;
+  add(upperArm, armR);
+  const sword = new THREE.Group();
+  sword.position.set(14, -20, 0);
+  armR.add(sword);
+  const blade = new THREE.Mesh(new THREE.BoxGeometry(72, 7, 2.5), bladeMat);
+  blade.position.set(40, 0, 0);
+  blade.castShadow = true;
+  sword.add(blade);
+  const fuller = new THREE.Mesh(new THREE.BoxGeometry(60, 1.5, 2.4), steelDark);
+  fuller.position.set(38, 0, 0);
+  sword.add(fuller);
+  const guard = new THREE.Mesh(new THREE.BoxGeometry(4, 22, 4), goldMat);
+  guard.position.set(4, 0, 0);
+  guard.castShadow = true;
+  sword.add(guard);
+  const grip = new THREE.Mesh(new THREE.CylinderGeometry(3, 3, 12, 8), gripMat);
+  grip.position.set(-4, 0, 0);
+  grip.rotation.z = Math.PI / 2;
+  sword.add(grip);
+  const pommel = new THREE.Mesh(new THREE.SphereGeometry(4, 10, 8), mainMat);
+  pommel.position.set(-11, 0, 0);
+  sword.add(pommel);
+
+  // Shield arm: a pivot at the left shoulder holding a round shield.
+  const armL = new THREE.Group();
+  armL.position.set(-19, 106, 0);
+  body.add(armL);
+  const foreArm = new THREE.Mesh(new THREE.CylinderGeometry(6, 5, 22, 8), steelDark);
+  foreArm.position.set(-8, -8, 0);
+  foreArm.rotation.z = 0.6;
+  add(foreArm, armL);
+  const shield = new THREE.Group();
+  shield.position.set(-20, -14, 0);
+  armL.add(shield);
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(24, 24, 5, 24), steel);
+  disc.rotation.x = Math.PI / 2;
+  disc.castShadow = true;
+  shield.add(disc);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(24, 2.5, 8, 24), steelDark);
+  shield.add(rim);
+  const boss = new THREE.Mesh(new THREE.SphereGeometry(8, 12, 10), mainMat);
+  boss.position.set(0, 0, 4);
+  boss.scale.set(1, 1, 0.6);
+  shield.add(boss);
+
+  return { group: g, body, legL, legR, armR, armL, sword, mats, fighter: f };
+}
+
+/** Pose a knight from its world state. `t` is the screen time (idle bob). */
+function poseKnight(k, f, t) {
+  const flash = f.state === 'hit' && Math.floor(f.stateT * 20) % 2 === 0;
+  const white = new THREE.Color(0xffffff);
+  for (const m of Object.values(k.mats)) {
+    if (!m.userData.base) m.userData.base = m.color.clone();
+    m.color.copy(flash ? white : m.userData.base);
+  }
+
+  const bob = f.state === 'idle' ? Math.sin(t * 3 + f.x) * 2 : 0;
+  k.group.position.set(toX(f.x), toY(f.y) + bob * 0.5, 0);
+  k.group.scale.x = f.facing;
+  k.body.rotation.z = 0;
+  k.body.position.y = 0;
+
+  // Legs: walk swings them, jump tucks them.
+  if (f.state === 'walk') {
+    const s = Math.sin(f.walkCycle);
+    k.legL.rotation.z = s * 0.5;
+    k.legR.rotation.z = -s * 0.5;
+  } else if (f.state === 'jump') {
+    k.legL.rotation.z = 0.7;
+    k.legR.rotation.z = 0.4;
+  } else {
+    k.legL.rotation.z = 0;
+    k.legR.rotation.z = 0;
+  }
+
+  // Sword arm + shield arm per move.
+  const armR = k.armR;
+  const armL = k.armL;
+  if (f.state === 'punch') {
+    // Quick slash: the blade drives forward, level.
+    armR.rotation.z = -0.15;
+    armL.rotation.z = 0.2;
+  } else if (f.state === 'kick') {
+    // Heavy slash: the blade sweeps overhead — it starts high and falls.
+    const p = Math.min(1, f.stateT / 0.45);
+    armR.rotation.z = 2.1 - p * 2.2;
+    armL.rotation.z = 0.3;
+  } else if (f.state === 'special') {
+    // Sword wave: the blade is raised, charging.
+    armR.rotation.z = 1.35;
+    armL.rotation.z = 0.3;
+  } else if (f.state === 'block' || f.blocking) {
+    // Guard: the shield comes to the front, the sword across the body.
+    armR.rotation.z = -0.5;
+    armL.rotation.z = -0.9;
+  } else if (f.state === 'hit') {
+    armR.rotation.z = -1.2;
+    armL.rotation.z = 0.6;
+  } else {
+    // At rest: the sword hangs down and forward.
+    armR.rotation.z = -0.75;
+    armL.rotation.z = 0;
+  }
+
+  if (f.state === 'ko') {
+    // Fallen knight: the body lies flat on the ground.
+    k.body.rotation.z = -Math.PI / 2 + 0.08;
+    k.body.position.y = 14;
+    k.body.position.x = -10;
+    armR.rotation.z = -0.4;
+    armL.rotation.z = 0.2;
+  }
+}
+
+export function createRenderer(canvas) {
+  // --- WebGL: the 3D arena ---------------------------------------------
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+  renderer.setSize(W, H, false);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.1;
+
+  const scene = new THREE.Scene();
+  scene.background = new THREE.Color(0x1a1033);
+  scene.fog = new THREE.Fog(0x1a1033, 1500, 3500);
+
+  const camera = new THREE.PerspectiveCamera(45, W / H, 1, 3000);
+  camera.position.set(0, 170, 850);
+  camera.lookAt(0, 115, 0);
+
+  // Lights: a strong ambient + hemisphere so nothing is ever black, bright
+  // moonlight from above-left (casts the shadows), and warm torch points.
+  scene.add(new THREE.AmbientLight(0x707090, 1.8));
+  scene.add(new THREE.HemisphereLight(0x9a9ab8, 0x3a2a4a, 1.0));
+  const moonLight = new THREE.DirectionalLight(0xbfc8ff, 2.8);
+  moonLight.position.set(250, 520, 320);
+  moonLight.castShadow = true;
+  moonLight.shadow.mapSize.set(2048, 2048);
+  moonLight.shadow.camera.left = -700;
+  moonLight.shadow.camera.right = 700;
+  moonLight.shadow.camera.top = 500;
+  moonLight.shadow.camera.bottom = -100;
+  moonLight.shadow.camera.far = 2000;
+  moonLight.shadow.bias = -0.0005;
+  scene.add(moonLight);
+
+  // Arena: stone ground, a back wall, five pillars, two torches, the moon,
+  // and stars.
+  const ground = new THREE.Mesh(
+    new THREE.BoxGeometry(1500, 24, 500),
+    new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 0.95, metalness: 0 }),
+  );
+  ground.position.set(0, -12, -80);
+  ground.receiveShadow = true;
+  scene.add(ground);
+
+  const wall = new THREE.Mesh(
+    new THREE.BoxGeometry(1600, 700, 20),
+    new THREE.MeshStandardMaterial({ color: 0x140e22, roughness: 1 }),
+  );
+  wall.position.set(0, 300, -180);
+  scene.add(wall);
+
+  const pillarMat = new THREE.MeshStandardMaterial({ color: 0x2e2148, roughness: 0.9 });
+  for (const px of [-520, -340, 60, 260, 520]) {
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(24, 28, 320, 12), pillarMat);
+    pillar.position.set(px, 160, -140);
+    pillar.receiveShadow = true;
+    scene.add(pillar);
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(64, 18, 64), pillarMat);
+    cap.position.set(px, 326, -140);
+    scene.add(cap);
+  }
+
+  const flameMat = new THREE.MeshStandardMaterial({ color: 0xffb84d, emissive: 0xff8c1a, emissiveIntensity: 2.5 });
+  for (const tx of [-460, 460]) {
+    const pole = new THREE.Mesh(new THREE.CylinderGeometry(4, 4, 80, 8), new THREE.MeshStandardMaterial({ color: 0x3a2c50, roughness: 0.9 }));
+    pole.position.set(tx, 40, -100);
+    scene.add(pole);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(14, 36, 8), flameMat);
+    flame.position.set(tx, 96, -100);
+    scene.add(flame);
+    const light = new THREE.PointLight(0xff9a3c, 1800, 600, 1.8);
+    light.position.set(tx, 100, -60);
+    scene.add(light);
+  }
+
+  const moon = new THREE.Mesh(
+    new THREE.CircleGeometry(52, 32),
+    new THREE.MeshBasicMaterial({ color: 0xf4ead0, fog: false }),
+  );
+  moon.position.set(-380, 430, -120);
+  scene.add(moon);
+  const moonShade = new THREE.Mesh(
+    new THREE.CircleGeometry(46, 32),
+    new THREE.MeshBasicMaterial({ color: 0x1a1033, fog: false }),
+  );
+  moonShade.position.set(-398, 440, -118);
+  scene.add(moonShade);
+
+  const starGeo = new THREE.BufferGeometry();
+  const starPos = new Float32Array(150 * 3);
+  for (let i = 0; i < 150; i++) {
+    starPos[i * 3] = (Math.random() - 0.5) * 1400;
+    starPos[i * 3 + 1] = 260 + Math.random() * 340;
+    starPos[i * 3 + 2] = -100 - Math.random() * 60;
+  }
+  starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+  scene.add(new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0xffffff, size: 2.2, sizeAttenuation: false })));
+
+  // The two knights.
+  const knights = new Map();
+  const knight1 = buildKnight({ color: '#e5383b', dark: '#8f1d22' });
+  const knight2 = buildKnight({ color: '#2f80ed', dark: '#17457f' });
+  scene.add(knight1.group, knight2.group);
+  knights.set('p1', knight1);
+  knights.set('p2', knight2);
+
+  // Sword waves: a crescent of energy. One mesh per live projectile,
+  // pooled so the scene graph never grows.
+  const waveGeo = new THREE.TorusGeometry(22, 7, 10, 24, Math.PI * 1.1);
+  const waves = [];
+  for (let i = 0; i < 4; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.95 });
+    const m = new THREE.Mesh(waveGeo, mat);
+    m.visible = false;
+    scene.add(m);
+    waves.push(m);
+  }
+  const waveLight = new THREE.PointLight(0xffffff, 0, 260, 1.6);
+  scene.add(waveLight);
+
+  // Sparks: small glowing spheres, pooled.
+  const sparkGeo = new THREE.SphereGeometry(1, 8, 6);
+  const sparks = [];
+  for (let i = 0; i < 80; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true });
+    const m = new THREE.Mesh(sparkGeo, mat);
+    m.visible = false;
+    scene.add(m);
+    sparks.push(m);
+  }
+
+  // --- 2D overlay: the HUD, banners and title ---------------------------
+  const hud = document.createElement('canvas');
+  hud.width = W;
+  hud.height = H;
+  hud.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;';
+  document.body.appendChild(hud);
+  const ctx = hud.getContext('2d');
 
   function rr(x, y, w, h, r) {
     ctx.beginPath();
@@ -36,365 +411,6 @@ export function createRenderer(canvas) {
     ctx.arcTo(x, y + h, x, y, r);
     ctx.arcTo(x, y, x + w, y, r);
     ctx.closePath();
-  }
-
-  function drawBackground() {
-    const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, PALETTE.skyTop);
-    g.addColorStop(0.55, PALETTE.skyMid);
-    g.addColorStop(1, PALETTE.skyLow);
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, W, H);
-    // Stars.
-    for (const s of stars) {
-      ctx.globalAlpha = s.a;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(s.x, s.y, s.r, s.r);
-    }
-    ctx.globalAlpha = 1;
-    // Moon, high in the centre sky, clear of the HUD and the title.
-    ctx.fillStyle = '#f4ead0';
-    ctx.beginPath();
-    ctx.arc(640, 138, 38, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = PALETTE.skyTop;
-    ctx.beginPath();
-    ctx.arc(627, 131, 34, 0, Math.PI * 2);
-    ctx.fill();
-    // Distant pillars.
-    ctx.fillStyle = 'rgba(20,14,34,0.85)';
-    for (const px of [120, 300, 700, 900, 1160]) {
-      ctx.fillRect(px, 300, 46, 300);
-      ctx.fillRect(px - 8, 288, 62, 18);
-    }
-    // Torches.
-    for (const tx of [180, 1100]) {
-      ctx.fillStyle = '#3a2c50';
-      ctx.fillRect(tx - 4, 520, 8, 80);
-      const fg = ctx.createRadialGradient(tx, 508, 2, tx, 508, 42);
-      fg.addColorStop(0, 'rgba(255,190,80,0.9)');
-      fg.addColorStop(1, 'rgba(255,120,40,0)');
-      ctx.fillStyle = fg;
-      ctx.beginPath();
-      ctx.arc(tx, 508, 42, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = '#ffb84d';
-      ctx.beginPath();
-      ctx.arc(tx, 510, 9, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Ground.
-    ctx.fillStyle = PALETTE.ground;
-    ctx.fillRect(0, GROUND, W, H - GROUND);
-    ctx.fillStyle = PALETTE.groundLine;
-    ctx.fillRect(0, GROUND, W, 4);
-    ctx.fillStyle = 'rgba(255,255,255,0.05)';
-    for (let i = 0; i < 14; i++) ctx.fillRect(40 + i * 90, GROUND + 26 + (i % 3) * 22, 52, 3);
-  }
-
-  /** A metallic gradient: bright where the light hits (top-left), dark where
-   *  the surface curves away (bottom-right). This is what makes the armour
-   *  read as 3D instead of flat. */
-  function metal(x, y, w, h, bright, dark) {
-    const g = ctx.createLinearGradient(x, y, x + w, y + h);
-    g.addColorStop(0, bright);
-    g.addColorStop(0.55, '#c8ccd6');
-    g.addColorStop(1, dark);
-    return g;
-  }
-
-  /** A small specular highlight: a soft white blob that sells the curve. */
-  function glint(x, y, rx, ry, alpha = 0.55) {
-    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
-    ctx.beginPath();
-    ctx.ellipse(x, y, rx, ry, -0.5, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  /** Draw one knight. `f` is the world fighter, `t` the screen time for idle bob. */
-  function drawFighter(f, t) {
-    const dir = f.facing;
-    const x = f.x;
-    const feet = f.y;
-    const bob = f.state === 'idle' ? Math.sin(t * 3 + (f === null ? 0 : f.x)) * 2 : 0;
-    const hipY = feet - 78 + bob;
-    const shoulderY = feet - 118 + bob;
-    const headY = feet - 142 + bob;
-    const flash = f.state === 'hit' && Math.floor(f.stateT * 20) % 2 === 0;
-    const main = flash ? '#ffffff' : f.color;
-    const dark = f.dark;
-    const steel = '#c8ccd6';
-    const steelDark = '#8a8fa0';
-    // Ground shadow: a soft ellipse under the boots. It anchors the knight
-    // to the arena and is the cheapest depth cue there is.
-    ctx.save();
-    ctx.fillStyle = 'rgba(0,0,0,0.35)';
-    ctx.beginPath();
-    ctx.ellipse(x, feet + 6, 42, 8, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.restore();
-    ctx.save();
-    ctx.translate(x, 0);
-    ctx.scale(dir, 1);
-    if (f.state === 'ko') {
-      // Fallen knight: body flat on the ground, helm beside, sword dropped.
-      ctx.fillStyle = dark;
-      rr(-58, feet - 26, 116, 26, 12);
-      ctx.fill();
-      ctx.fillStyle = steel;
-      ctx.beginPath();
-      ctx.arc(66, feet - 16, 15, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = main;
-      ctx.beginPath();
-      ctx.arc(66, feet - 24, 7, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.strokeStyle = steel;
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(-80, feet - 8);
-      ctx.lineTo(-30, feet - 4);
-      ctx.stroke();
-      ctx.restore();
-      return;
-    }
-    // Greaves (armoured legs), with a bright edge on the front so the metal reads as round, not flat.
-    const walking = f.state === 'walk';
-    const swing = walking ? Math.sin(f.walkCycle) * 14 : 0;
-    const air = f.state === 'jump';
-    ctx.strokeStyle = steelDark;
-    ctx.lineWidth = 14;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(-6, hipY + 6);
-    ctx.lineTo(-10 + swing, feet - (air ? 26 : 2));
-    ctx.moveTo(6, hipY + 6);
-    ctx.lineTo(10 - swing, feet - (air ? 34 : 2));
-    ctx.stroke();
-    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(-9, hipY + 8);
-    ctx.lineTo(-13 + swing, feet - (air ? 26 : 4));
-    ctx.moveTo(3, hipY + 8);
-    ctx.lineTo(7 - swing, feet - (air ? 34 : 4));
-    ctx.stroke();
-    // Sabatons (armoured boots).
-    ctx.fillStyle = steel;
-    ctx.beginPath();
-    ctx.ellipse(-10 + swing, feet - (air ? 24 : 2), 12, 6, 0, 0, Math.PI * 2);
-    ctx.ellipse(10 - swing, feet - (air ? 32 : 2), 12, 6, 0, 0, Math.PI * 2);
-    ctx.fill();
-    // Heavy slash: the sword sweeps in a wide arc — a bright trail + the blade mid-swing.
-    if (f.state === 'kick') {
-      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
-      ctx.lineWidth = 6;
-      ctx.beginPath();
-      ctx.arc(30, shoulderY + 30, 86, -1.9, 0.5);
-      ctx.stroke();
-      drawSword(20, shoulderY + 6, 0.9, 96, main);
-    }
-    // Breastplate: full plate armour, shaded like curved metal — bright at
-    // the top-left where the light hits, dark at the bottom-right — with a
-    // tabard in the knight's colour down the chest so the two stay distinct.
-    ctx.fillStyle = flash ? '#ffffff' : metal(-24, shoulderY, 48, hipY - shoulderY + 12, '#eef1f6', '#5d6274');
-    rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
-    ctx.fill();
-    ctx.strokeStyle = steelDark;
-    ctx.lineWidth = 2;
-    rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
-    ctx.stroke();
-    if (!flash) glint(-10, shoulderY + 10, 8, 5, 0.5);
-    // Tabard.
-    ctx.fillStyle = main;
-    ctx.beginPath();
-    ctx.moveTo(-13, shoulderY + 4);
-    ctx.lineTo(13, shoulderY + 4);
-    ctx.lineTo(11, hipY - 4);
-    ctx.lineTo(-11, hipY - 4);
-    ctx.closePath();
-    ctx.fill();
-    // Gorget (the steel collar at the neck) and belt.
-    ctx.fillStyle = flash ? '#ffffff' : steelDark;
-    ctx.fillRect(-14, shoulderY - 4, 28, 8);
-    ctx.fillStyle = dark;
-    ctx.fillRect(-24, hipY - 6, 48, 10);
-    // Centre ridge of the armour.
-    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
-    ctx.lineWidth = 3;
-    ctx.beginPath();
-    ctx.moveTo(0, shoulderY + 6);
-    ctx.lineTo(0, hipY - 6);
-    ctx.stroke();
-    // Pauldrons (shoulder plates): domed, so a radial gradient sells the curve.
-    for (const px of [-18, 18]) {
-      const pg = ctx.createRadialGradient(px - 4, shoulderY + 4, 1, px, shoulderY + 8, 13);
-      pg.addColorStop(0, '#eef1f6');
-      pg.addColorStop(0.6, steel);
-      pg.addColorStop(1, '#5d6274');
-      ctx.fillStyle = pg;
-      ctx.beginPath();
-      ctx.arc(px, shoulderY + 8, 11, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    // Helm: a steel dome with a radial gradient — bright at the crown, dark
-    // at the rim — plus a glint. A visor slit and a plume in the knight's colour.
-    const hg = ctx.createRadialGradient(2 - 5, headY - 6, 1, 2, headY, 20);
-    hg.addColorStop(0, '#ffffff');
-    hg.addColorStop(0.45, steel);
-    hg.addColorStop(1, '#5d6274');
-    ctx.fillStyle = flash ? '#ffffff' : hg;
-    ctx.beginPath();
-    ctx.arc(2, headY, 17, Math.PI, 0);
-    ctx.closePath();
-    ctx.fill();
-    ctx.fillStyle = flash ? '#ffffff' : metal(-15, headY - 2, 34, 12, '#eef1f6', '#6a6f80');
-    ctx.fillRect(-15, headY - 2, 34, 12);
-    ctx.fillStyle = '#1a1a1a';
-    ctx.fillRect(-12, headY + 1, 28, 3);
-    ctx.fillRect(0, headY + 1, 3, 9);
-    // Plume.
-    ctx.strokeStyle = main;
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(2, headY - 16);
-    ctx.quadraticCurveTo(10, headY - 30, 24, headY - 26);
-    ctx.stroke();
-    // Shield arm (back): a round shield, domed like a real buckler — radial
-    // gradient from a bright boss to a dark rim, plus a glint at the top.
-    const shieldX = f.state === 'block' || f.blocking ? 34 : -30;
-    const shieldY = f.state === 'block' || f.blocking ? shoulderY + 30 : shoulderY + 34;
-    ctx.fillStyle = steelDark;
-    ctx.beginPath();
-    ctx.arc(shieldX, shieldY, 24, 0, Math.PI * 2);
-    ctx.fill();
-    const shg = ctx.createRadialGradient(shieldX - 7, shieldY - 7, 1, shieldX, shieldY, 22);
-    shg.addColorStop(0, '#ffffff');
-    shg.addColorStop(0.5, steel);
-    shg.addColorStop(1, '#6a6f80');
-    ctx.fillStyle = shg;
-    ctx.beginPath();
-    ctx.arc(shieldX, shieldY, 20, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = main;
-    ctx.beginPath();
-    ctx.arc(shieldX, shieldY, 8, 0, Math.PI * 2);
-    ctx.fill();
-    glint(shieldX - 7, shieldY - 8, 5, 3, 0.6);
-    // Sword arm (front): the blade's angle and glow depend on the move.
-    if (f.state === 'punch') {
-      // Quick slash: blade level, driven forward, with a white slash trail.
-      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.arc(30, shoulderY + 18, 70, -1.2, 0.9);
-      ctx.stroke();
-      drawSword(22, shoulderY + 14, 0.12, 92, main);
-    } else if (f.state === 'special') {
-      // Sword wave: the blade is raised and charging, glowing at the tip.
-      const charge = 0.6 + 0.4 * Math.sin(t * 18);
-      const sg = ctx.createRadialGradient(30, shoulderY - 46, 2, 30, shoulderY - 46, 30 * charge + 12);
-      sg.addColorStop(0, '#fff');
-      sg.addColorStop(0.5, f.glow);
-      sg.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = sg;
-      ctx.beginPath();
-      ctx.arc(30, shoulderY - 46, 30 * charge + 12, 0, Math.PI * 2);
-      ctx.fill();
-      drawSword(18, shoulderY + 10, -1.35, 84, main);
-    } else if (f.state === 'block' || f.blocking) {
-      // Guard: the sword is held across the body behind the shield.
-      drawSword(10, shoulderY + 16, 0.7, 58, main);
-    } else {
-      // At rest: the sword is held down and forward, point to the ground.
-      drawSword(16, shoulderY + 14, 0.85, 62, main);
-    }
-    ctx.restore();
-  }
-
-  /** A sword from (hx, hy): the hilt at the hand, the blade at `angle` radians from horizontal, `len` long. */
-  function drawSword(hx, hy, angle, len, accent) {
-    const tipX = hx + Math.cos(angle) * len;
-    const tipY = hy + Math.sin(angle) * len;
-    // Blade.
-    ctx.strokeStyle = '#eef1f6';
-    ctx.lineWidth = 6;
-    ctx.lineCap = 'round';
-    ctx.beginPath();
-    ctx.moveTo(hx, hy);
-    ctx.lineTo(tipX, tipY);
-    ctx.stroke();
-    // Fuller (the blade's centre line).
-    ctx.strokeStyle = 'rgba(120,130,150,0.7)';
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.moveTo(hx + 4, hy);
-    ctx.lineTo(tipX - 6, tipY);
-    ctx.stroke();
-    // Crossguard.
-    const gx = hx + Math.cos(angle) * 8;
-    const gy = hy + Math.sin(angle) * 8;
-    const px = Math.cos(angle + Math.PI / 2);
-    const py = Math.sin(angle + Math.PI / 2);
-    ctx.strokeStyle = '#8a6d2f';
-    ctx.lineWidth = 5;
-    ctx.beginPath();
-    ctx.moveTo(gx - px * 10, gy - py * 10);
-    ctx.lineTo(gx + px * 10, gy + py * 10);
-    ctx.stroke();
-    // Grip + pommel.
-    ctx.strokeStyle = '#4a3220';
-    ctx.lineWidth = 6;
-    ctx.beginPath();
-    ctx.moveTo(hx, hy);
-    ctx.lineTo(hx - Math.cos(angle) * 10, hy - Math.sin(angle) * 10);
-    ctx.stroke();
-    ctx.fillStyle = accent;
-    ctx.beginPath();
-    ctx.arc(hx - Math.cos(angle) * 12, hy - Math.sin(angle) * 12, 4, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  function drawProjectiles(projectiles) {
-    // A sword wave: a crescent of energy in the owner's colour, flying point-first.
-    for (const p of projectiles) {
-      const dir = Math.sign(p.vx) || 1;
-      ctx.save();
-      ctx.translate(p.x, p.y);
-      ctx.scale(dir, 1);
-      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 36);
-      g.addColorStop(0, '#fff');
-      g.addColorStop(0.4, p.owner.glow);
-      g.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(0, 0, 36, 0, Math.PI * 2);
-      ctx.fill();
-      // Crescent blade.
-      ctx.fillStyle = p.owner.color;
-      ctx.beginPath();
-      ctx.arc(0, 0, 20, -1.1, 1.1);
-      ctx.arc(8, 0, 16, 1.1, -1.1, true);
-      ctx.closePath();
-      ctx.fill();
-      ctx.fillStyle = '#fff';
-      ctx.beginPath();
-      ctx.arc(2, 0, 6, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.restore();
-    }
-  }
-
-  function drawSparks(sparks) {
-    for (const s of sparks) {
-      ctx.globalAlpha = Math.max(0, s.life / s.max);
-      ctx.fillStyle = s.color;
-      ctx.beginPath();
-      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
-      ctx.fill();
-    }
-    ctx.globalAlpha = 1;
   }
 
   function bar(x, y, w, h, frac, color, flip) {
@@ -411,20 +427,15 @@ export function createRenderer(canvas) {
     if (flip) ctx.fillRect(x + w - fw, y, fw, h);
     else ctx.fillRect(x, y, fw, h);
     ctx.strokeStyle = 'rgba(255,255,255,0.65)';
-    ctx.lineWidth = 2;
+    ctx.lineWidth = 1.5;
     rr(x, y, w, h, 4);
     ctx.stroke();
   }
 
-  function drawHUD(s, t) {
+  function drawHUD(s) {
     const p1 = s.p1;
     const p2 = s.p2;
-    // Top panel.
-    ctx.fillStyle = 'rgba(10,10,18,0.72)';
-    ctx.fillRect(0, 0, W, 108);
-    // Names.
     ctx.textAlign = 'left';
-    ctx.textBaseline = 'alphabetic';
     ctx.font = `900 26px ${FONT}`;
     ctx.fillStyle = p1.color;
     ctx.fillText(p1.name, 28, 36);
@@ -572,26 +583,57 @@ export function createRenderer(canvas) {
   }
 
   function draw(s, screen, t) {
-    canvas.width = W;
-    canvas.height = H;
-    ctx.clearRect(0, 0, W, H);
-    drawBackground();
+    // --- 3D scene -------------------------------------------------------
     if (screen === SCREEN_TITLE) {
-      // Two fighters facing off, clear of the title cards.
       const ghost1 = { ...s.p1, x: 200, y: GROUND, state: 'idle', stateT: 0, walkCycle: 0, facing: 1, blocking: false, ko: false };
       const ghost2 = { ...s.p2, x: 1080, y: GROUND, state: 'idle', stateT: 0, walkCycle: 0, facing: -1, blocking: false, ko: false };
-      drawFighter(ghost1, t);
-      drawFighter(ghost2, t);
-      ctx.fillStyle = 'rgba(8,8,14,0.45)';
-      ctx.fillRect(0, 0, W, H);
+      poseKnight(knight1, ghost1, t);
+      poseKnight(knight2, ghost2, t);
+    } else {
+      poseKnight(knight1, s.p1, t);
+      poseKnight(knight2, s.p2, t);
+    }
+    // Sword waves.
+    for (let i = 0; i < waves.length; i++) {
+      const p = s.projectiles[i];
+      const m = waves[i];
+      if (!p) {
+        m.visible = false;
+        continue;
+      }
+      m.visible = true;
+      m.position.set(toX(p.x), toY(p.y), 30);
+      m.rotation.z = p.vx > 0 ? -0.5 : Math.PI + 0.5;
+      m.material.color.set(p.owner.color);
+      waveLight.color.set(p.owner.glow);
+      waveLight.position.set(toX(p.x), toY(p.y), 80);
+      waveLight.intensity = 600;
+    }
+    if (s.projectiles.length === 0) waveLight.intensity = 0;
+    // Sparks.
+    for (let i = 0; i < sparks.length; i++) {
+      const sp = s.sparks[i];
+      const m = sparks[i];
+      if (!sp) {
+        m.visible = false;
+        continue;
+      }
+      m.visible = true;
+      m.position.set(toX(sp.x), toY(sp.y), 20);
+      const sc = Math.max(0.5, sp.size * (sp.life / sp.max));
+      m.scale.setScalar(sc);
+      m.material.color.set(sp.color);
+      m.material.opacity = Math.max(0, sp.life / sp.max);
+    }
+    renderer.render(scene, camera);
+
+    // --- 2D HUD overlay --------------------------------------------------
+    ctx.clearRect(0, 0, W, H);
+    if (screen === SCREEN_TITLE) {
       drawTitle();
       return;
     }
-    drawFighter(s.p1, t);
-    drawFighter(s.p2, t);
-    drawProjectiles(s.projectiles);
-    drawSparks(s.sparks);
-    drawHUD(s, t);
+    drawHUD(s);
     if (s.introT > 0 && s.phase === 'fight') {
       drawBanner(s.roundMsg || `ROUND ${s.round}`, 'FIGHT!', '#fff');
     } else if (s.phase === 'roundEnd') {
