@@ -1,0 +1,474 @@
+// The painter: a night arena, two fighters, and a HUD dense enough to read
+// at thumbnail size. Fighters are drawn from primitives (no assets), with
+// a distinct silhouette per fighter and a visible pose per move, so a still
+// frame shows who is doing what. Health bars carry big numbers; the timer
+// is the biggest number on the screen.
+
+import { FIELD, FIGHTER, PALETTE, FONT, FONT_BODY, ROUND_SECONDS, ROUNDS_TO_WIN } from './config.js';
+
+export const SCREEN_TITLE = 0;
+export const SCREEN_PLAY = 1;
+export const SCREEN_PAUSED = 2;
+export const SCREEN_OVER = 3;
+
+const W = FIELD.width;
+const H = FIELD.height;
+const GROUND = FIELD.groundY;
+
+export function createRenderer(canvas) {
+  const ctx = canvas.getContext('2d');
+  let stars = null;
+
+  function ensureStars(random) {
+    if (stars) return;
+    stars = [];
+    for (let i = 0; i < 90; i++) {
+      stars.push({ x: random ? random() * W : Math.random() * W, y: Math.random() * 380, r: Math.random() * 1.6 + 0.4, a: 0.35 + Math.random() * 0.6 });
+    }
+  }
+  ensureStars();
+
+  function rr(x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.arcTo(x + w, y, x + w, y + h, r);
+    ctx.arcTo(x + w, y + h, x, y + h, r);
+    ctx.arcTo(x, y + h, x, y, r);
+    ctx.arcTo(x, y, x + w, y, r);
+    ctx.closePath();
+  }
+
+  function drawBackground() {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, PALETTE.skyTop);
+    g.addColorStop(0.55, PALETTE.skyMid);
+    g.addColorStop(1, PALETTE.skyLow);
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, W, H);
+    // Stars.
+    for (const s of stars) {
+      ctx.globalAlpha = s.a;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(s.x, s.y, s.r, s.r);
+    }
+    ctx.globalAlpha = 1;
+    // Moon, high in the centre sky, clear of the HUD and the title.
+    ctx.fillStyle = '#f4ead0';
+    ctx.beginPath();
+    ctx.arc(640, 138, 38, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = PALETTE.skyTop;
+    ctx.beginPath();
+    ctx.arc(627, 131, 34, 0, Math.PI * 2);
+    ctx.fill();
+    // Distant pillars.
+    ctx.fillStyle = 'rgba(20,14,34,0.85)';
+    for (const px of [120, 300, 700, 900, 1160]) {
+      ctx.fillRect(px, 300, 46, 300);
+      ctx.fillRect(px - 8, 288, 62, 18);
+    }
+    // Torches.
+    for (const tx of [180, 1100]) {
+      ctx.fillStyle = '#3a2c50';
+      ctx.fillRect(tx - 4, 520, 8, 80);
+      const fg = ctx.createRadialGradient(tx, 508, 2, tx, 508, 42);
+      fg.addColorStop(0, 'rgba(255,190,80,0.9)');
+      fg.addColorStop(1, 'rgba(255,120,40,0)');
+      ctx.fillStyle = fg;
+      ctx.beginPath();
+      ctx.arc(tx, 508, 42, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#ffb84d';
+      ctx.beginPath();
+      ctx.arc(tx, 510, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Ground.
+    ctx.fillStyle = PALETTE.ground;
+    ctx.fillRect(0, GROUND, W, H - GROUND);
+    ctx.fillStyle = PALETTE.groundLine;
+    ctx.fillRect(0, GROUND, W, 4);
+    ctx.fillStyle = 'rgba(255,255,255,0.05)';
+    for (let i = 0; i < 14; i++) ctx.fillRect(40 + i * 90, GROUND + 26 + (i % 3) * 22, 52, 3);
+  }
+
+  /** Draw one fighter. `f` is the world fighter, `t` the screen time for idle bob. */
+  function drawFighter(f, t) {
+    const dir = f.facing;
+    const x = f.x;
+    const feet = f.y;
+    const bob = f.state === 'idle' ? Math.sin(t * 3 + (f === null ? 0 : f.x)) * 2 : 0;
+    const hipY = feet - 78 + bob;
+    const shoulderY = feet - 118 + bob;
+    const headY = feet - 142 + bob;
+    const flash = f.state === 'hit' && Math.floor(f.stateT * 20) % 2 === 0;
+    const main = flash ? '#ffffff' : f.color;
+    const dark = f.dark;
+    ctx.save();
+    ctx.translate(x, 0);
+    ctx.scale(dir, 1);
+    if (f.state === 'ko') {
+      // Fallen: body flat on the ground, head to the right.
+      ctx.rotate(0);
+      ctx.fillStyle = dark;
+      rr(-58, feet - 26, 116, 26, 12);
+      ctx.fill();
+      ctx.fillStyle = main;
+      ctx.beginPath();
+      ctx.arc(66, feet - 16, 15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#222';
+      ctx.fillRect(58, feet - 22, 16, 4);
+      ctx.restore();
+      return;
+    }
+    // Legs.
+    const walking = f.state === 'walk';
+    const swing = walking ? Math.sin(f.walkCycle) * 14 : 0;
+    const air = f.state === 'jump';
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = 13;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(-6, hipY + 6);
+    ctx.lineTo(-10 + swing, feet - (air ? 26 : 2));
+    ctx.moveTo(6, hipY + 6);
+    ctx.lineTo(10 - swing, feet - (air ? 34 : 2));
+    ctx.stroke();
+    // Kick: the front leg shoots out.
+    if (f.state === 'kick') {
+      ctx.strokeStyle = main;
+      ctx.lineWidth = 14;
+      ctx.beginPath();
+      ctx.moveTo(4, hipY + 8);
+      ctx.lineTo(96, hipY + 18);
+      ctx.stroke();
+      ctx.fillStyle = '#f4f1ea';
+      ctx.beginPath();
+      ctx.arc(100, hipY + 18, 9, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Body.
+    ctx.fillStyle = main;
+    rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
+    ctx.fill();
+    ctx.fillStyle = dark;
+    ctx.fillRect(-24, hipY - 6, 48, 10);
+    // Head + headband.
+    ctx.fillStyle = '#f2c9a0';
+    ctx.beginPath();
+    ctx.arc(2, headY, 17, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = f.glow;
+    ctx.fillRect(-15, headY - 14, 34, 7);
+    ctx.fillRect(14, headY - 14, 16, 4);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.beginPath();
+    ctx.arc(10, headY - 2, 2.6, 0, Math.PI * 2);
+    ctx.fill();
+    // Back arm.
+    ctx.strokeStyle = dark;
+    ctx.lineWidth = 11;
+    ctx.beginPath();
+    ctx.moveTo(-14, shoulderY + 12);
+    ctx.lineTo(-30, shoulderY + 42);
+    ctx.stroke();
+    // Front arm: punch extends it, special charges it, block raises both.
+    if (f.state === 'punch') {
+      ctx.strokeStyle = main;
+      ctx.lineWidth = 12;
+      ctx.beginPath();
+      ctx.moveTo(14, shoulderY + 12);
+      ctx.lineTo(88, shoulderY + 16);
+      ctx.stroke();
+      ctx.fillStyle = '#f4f1ea';
+      ctx.beginPath();
+      ctx.arc(92, shoulderY + 16, 10, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (f.state === 'special') {
+      const charge = 0.6 + 0.4 * Math.sin(t * 18);
+      const sg = ctx.createRadialGradient(30, shoulderY + 20, 2, 30, shoulderY + 20, 26 * charge + 10);
+      sg.addColorStop(0, '#fff');
+      sg.addColorStop(0.5, f.glow);
+      sg.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = sg;
+      ctx.beginPath();
+      ctx.arc(30, shoulderY + 20, 26 * charge + 10, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = main;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(14, shoulderY + 12);
+      ctx.lineTo(34, shoulderY + 20);
+      ctx.stroke();
+    } else if (f.state === 'block' || f.blocking) {
+      ctx.strokeStyle = '#cdd3e0';
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(14, shoulderY + 12);
+      ctx.lineTo(34, shoulderY + 34);
+      ctx.moveTo(-12, shoulderY + 12);
+      ctx.lineTo(30, shoulderY + 40);
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(205,211,224,0.5)';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.arc(30, shoulderY + 26, 30, -1.1, 1.1);
+      ctx.stroke();
+    } else {
+      ctx.strokeStyle = main;
+      ctx.lineWidth = 11;
+      ctx.beginPath();
+      ctx.moveTo(14, shoulderY + 12);
+      ctx.lineTo(28, shoulderY + 44);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  function drawProjectiles(projectiles) {
+    for (const p of projectiles) {
+      const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34);
+      g.addColorStop(0, '#fff');
+      g.addColorStop(0.35, p.owner.glow);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 34, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = p.owner.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 13, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  function drawSparks(sparks) {
+    for (const s of sparks) {
+      ctx.globalAlpha = Math.max(0, s.life / s.max);
+      ctx.fillStyle = s.color;
+      ctx.beginPath();
+      ctx.arc(s.x, s.y, s.size, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  function bar(x, y, w, h, frac, color, flip) {
+    ctx.fillStyle = 'rgba(0,0,0,0.55)';
+    rr(x - 2, y - 2, w + 4, h + 4, 6);
+    ctx.fill();
+    ctx.fillStyle = '#3a0d0d';
+    ctx.fillRect(x, y, w, h);
+    const fw = Math.max(0, Math.min(1, frac)) * w;
+    const grad = ctx.createLinearGradient(x, y, x + w, y);
+    grad.addColorStop(0, color);
+    grad.addColorStop(1, '#ffd166');
+    ctx.fillStyle = grad;
+    if (flip) ctx.fillRect(x + w - fw, y, fw, h);
+    else ctx.fillRect(x, y, fw, h);
+    ctx.strokeStyle = 'rgba(255,255,255,0.65)';
+    ctx.lineWidth = 2;
+    rr(x, y, w, h, 4);
+    ctx.stroke();
+  }
+
+  function drawHUD(s, t) {
+    const p1 = s.p1;
+    const p2 = s.p2;
+    // Top panel.
+    ctx.fillStyle = 'rgba(10,10,18,0.72)';
+    ctx.fillRect(0, 0, W, 108);
+    // Names.
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `900 26px ${FONT}`;
+    ctx.fillStyle = p1.color;
+    ctx.fillText(p1.name, 28, 36);
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = `600 13px ${FONT_BODY}`;
+    ctx.fillText(p1.title, 28, 56);
+    ctx.textAlign = 'right';
+    ctx.font = `900 26px ${FONT}`;
+    ctx.fillStyle = p2.color;
+    ctx.fillText(p2.name, W - 28, 36);
+    ctx.fillStyle = PALETTE.muted;
+    ctx.font = `600 13px ${FONT_BODY}`;
+    ctx.fillText(p2.title, W - 28, 56);
+    // Health bars with big numbers.
+    bar(28, 62, 520, 22, p1.health / FIGHTER.maxHealth, p1.color, false);
+    bar(W - 28 - 520, 62, 520, 22, p2.health / FIGHTER.maxHealth, p2.color, true);
+    ctx.font = `900 22px ${FONT}`;
+    ctx.fillStyle = '#fff';
+    ctx.textAlign = 'left';
+    ctx.fillText(String(Math.ceil(p1.health)), 36, 80);
+    ctx.textAlign = 'right';
+    ctx.fillText(String(Math.ceil(p2.health)), W - 36, 80);
+    // Round pips.
+    for (let i = 0; i < ROUNDS_TO_WIN; i++) {
+      ctx.fillStyle = i < p1.rounds ? PALETTE.gold : 'rgba(255,255,255,0.18)';
+      ctx.beginPath();
+      ctx.arc(190 + i * 26, 100, 8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = i < p2.rounds ? PALETTE.gold : 'rgba(255,255,255,0.18)';
+      ctx.beginPath();
+      ctx.arc(W - 190 - i * 26, 100, 8, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Timer: the biggest number on the screen.
+    ctx.textAlign = 'center';
+    ctx.font = `900 64px ${FONT}`;
+    ctx.fillStyle = s.timer <= 10 ? '#ff5252' : '#fff';
+    ctx.fillText(String(Math.ceil(s.timer)), W / 2, 74);
+    ctx.font = `700 12px ${FONT_BODY}`;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText(`ROUND ${s.round}  ·  FIRST TO ${ROUNDS_TO_WIN}`, W / 2, 98);
+    // Meter bars.
+    ctx.textAlign = 'left';
+    ctx.font = `700 11px ${FONT_BODY}`;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText('METER', 28, 122);
+    bar(28, 128, 300, 10, p1.meter / FIGHTER.maxMeter, p1.glow, false);
+    ctx.textAlign = 'right';
+    ctx.fillText('METER', W - 28, 122);
+    bar(W - 28 - 300, 128, 300, 10, p2.meter / FIGHTER.maxMeter, p2.glow, true);
+    ctx.font = `700 11px ${FONT_BODY}`;
+    ctx.fillStyle = p1.meter >= 50 ? PALETTE.gold : PALETTE.muted;
+    ctx.textAlign = 'left';
+    ctx.fillText(p1.meter >= 50 ? 'SPECIAL READY — H' : `${Math.floor(p1.meter)}`, 336, 138);
+    ctx.fillStyle = p2.meter >= 50 ? PALETTE.gold : PALETTE.muted;
+    ctx.textAlign = 'right';
+    ctx.fillText(p2.meter >= 50 ? 'SPECIAL READY — ;' : `${Math.floor(p2.meter)}`, W - 336, 138);
+    // Controls strip.
+    ctx.textAlign = 'center';
+    ctx.font = `600 12px ${FONT_BODY}`;
+    ctx.fillStyle = 'rgba(244,241,234,0.6)';
+    ctx.fillText('P1  A/D move · W jump · S block · F punch · G kick · H fireball      |      P2  ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; fireball', W / 2, H - 14);
+  }
+
+  function drawBanner(text, sub, color) {
+    ctx.textAlign = 'center';
+    ctx.fillStyle = 'rgba(8,8,14,0.55)';
+    ctx.fillRect(0, 240, W, 150);
+    ctx.font = `900 84px ${FONT}`;
+    ctx.fillStyle = color;
+    ctx.shadowColor = color;
+    ctx.shadowBlur = 26;
+    ctx.fillText(text, W / 2, 330);
+    ctx.shadowBlur = 0;
+    if (sub) {
+      ctx.font = `700 22px ${FONT_BODY}`;
+      ctx.fillStyle = '#fff';
+      ctx.fillText(sub, W / 2, 368);
+    }
+  }
+
+  function drawTitle() {
+    ctx.textAlign = 'center';
+    ctx.font = `900 96px ${FONT}`;
+    const grad = ctx.createLinearGradient(0, 180, 0, 300);
+    grad.addColorStop(0, '#ffb84d');
+    grad.addColorStop(0.5, '#e5383b');
+    grad.addColorStop(1, '#7a1f2b');
+    ctx.fillStyle = grad;
+    ctx.shadowColor = '#e5383b';
+    ctx.shadowBlur = 34;
+    ctx.fillText('EMBER CLASH', W / 2, 268);
+    ctx.shadowBlur = 0;
+    ctx.font = `700 24px ${FONT_BODY}`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText('TWO FIGHTERS. ONE ARENA. BEST OF THREE.', W / 2, 312);
+    // Fighter cards.
+    const cards = [
+      { name: 'KAI', title: 'THE EMBER FIST', color: '#e5383b', x: W / 2 - 320, keys: 'A/D · W · S · F · G · H' },
+      { name: 'NOVA', title: 'THE STORM BLADE', color: '#2f80ed', x: W / 2 + 40, keys: '←/→ · ↑ · ↓ · K · L · ;' },
+    ];
+    for (const c of cards) {
+      ctx.fillStyle = 'rgba(12,12,20,0.78)';
+      rr(c.x, 350, 280, 150, 14);
+      ctx.fill();
+      ctx.strokeStyle = c.color;
+      ctx.lineWidth = 3;
+      rr(c.x, 350, 280, 150, 14);
+      ctx.stroke();
+      ctx.font = `900 40px ${FONT}`;
+      ctx.fillStyle = c.color;
+      ctx.fillText(c.name, c.x + 140, 406);
+      ctx.font = `600 14px ${FONT_BODY}`;
+      ctx.fillStyle = PALETTE.muted;
+      ctx.fillText(c.title, c.x + 140, 432);
+      ctx.fillStyle = '#fff';
+      ctx.font = `600 14px ${FONT_BODY}`;
+      ctx.fillText(c.keys, c.x + 140, 466);
+    }
+    ctx.font = `700 20px ${FONT_BODY}`;
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillText('PRESS SPACE OR CLICK TO FIGHT', W / 2, 556);
+    ctx.font = `600 13px ${FONT_BODY}`;
+    ctx.fillStyle = PALETTE.muted;
+    ctx.fillText('Punch 6 dmg · Kick 10 dmg · Fireball 14 dmg (50 meter) · Block cuts any hit to 1', W / 2, 586);
+  }
+
+  function drawOver(s) {
+    const w = s.matchWinner;
+    ctx.fillStyle = 'rgba(8,8,14,0.6)';
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.font = `900 88px ${FONT}`;
+    ctx.fillStyle = w.color;
+    ctx.shadowColor = w.color;
+    ctx.shadowBlur = 30;
+    ctx.fillText(`${w.name} WINS`, W / 2, 320);
+    ctx.shadowBlur = 0;
+    ctx.font = `700 24px ${FONT_BODY}`;
+    ctx.fillStyle = '#fff';
+    ctx.fillText(`${w.rounds} — ${w === s.p1 ? s.p2.rounds : s.p1.rounds}  ·  ${w.title}`, W / 2, 364);
+    ctx.font = `700 20px ${FONT_BODY}`;
+    ctx.fillStyle = PALETTE.gold;
+    ctx.fillText('PRESS SPACE TO REMATCH', W / 2, 420);
+  }
+
+  function draw(s, screen, t) {
+    canvas.width = W;
+    canvas.height = H;
+    ctx.clearRect(0, 0, W, H);
+    drawBackground();
+    if (screen === SCREEN_TITLE) {
+      // Two fighters facing off, clear of the title cards.
+      const ghost1 = { ...s.p1, x: 200, y: GROUND, state: 'idle', stateT: 0, walkCycle: 0, facing: 1, blocking: false, ko: false };
+      const ghost2 = { ...s.p2, x: 1080, y: GROUND, state: 'idle', stateT: 0, walkCycle: 0, facing: -1, blocking: false, ko: false };
+      drawFighter(ghost1, t);
+      drawFighter(ghost2, t);
+      ctx.fillStyle = 'rgba(8,8,14,0.45)';
+      ctx.fillRect(0, 0, W, H);
+      drawTitle();
+      return;
+    }
+    drawFighter(s.p1, t);
+    drawFighter(s.p2, t);
+    drawProjectiles(s.projectiles);
+    drawSparks(s.sparks);
+    drawHUD(s, t);
+    if (s.introT > 0 && s.phase === 'fight') {
+      drawBanner(s.roundMsg || `ROUND ${s.round}`, 'FIGHT!', '#fff');
+    } else if (s.phase === 'roundEnd') {
+      drawBanner(s.roundMsg, s.winner ? `${s.winner.name} leads ${s.winner.rounds} — ${s.winner === s.p1 ? s.p2.rounds : s.p1.rounds}` : '', '#ffd166');
+    } else if (s.phase === 'matchEnd') {
+      drawBanner(s.roundMsg, 'PRESS SPACE TO REMATCH', s.matchWinner.color);
+    }
+    if (screen === SCREEN_PAUSED) {
+      ctx.fillStyle = 'rgba(8,8,14,0.65)';
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.font = `900 72px ${FONT}`;
+      ctx.fillStyle = '#fff';
+      ctx.fillText('PAUSED', W / 2, 360);
+      ctx.font = `600 18px ${FONT_BODY}`;
+      ctx.fillStyle = PALETTE.muted;
+      ctx.fillText('P or Esc to resume', W / 2, 400);
+    }
+    if (screen === SCREEN_OVER && s.matchWinner) drawOver(s);
+  }
+
+  return { draw };
+}

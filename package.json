@@ -1,0 +1,1 @@
+{"description":"EMBER CLASH — a two-player fighting game for make.fun: Kai vs Nova, health bars, 99-second timer, best of 3 rounds, punch/kick/fireball, block, KO.","license":"MIT","name":"ember-clash","private":true,"scripts":{"build":"node main.ts","start":"node serve.ts"},"type":"module","version":"1.0.0"}
