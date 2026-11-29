@@ -1,8 +1,8 @@
 // EMBER CLASH — every tuning number and colour in one place.
-// A two-player fighting game: two fighters on one screen, health bars,
-// a 99-second timer, best-of-3 rounds, and a round that ends with a winner.
-// The playfield is a fixed 1280x720 logical area; the renderer scales it
-// to the window, so no rule below depends on the screen size.
+// A two-player fighting game: two knights duelling on one screen, health
+// bars, a 99-second timer, best-of-3 rounds, and a round that ends with a
+// winner. The playfield is a fixed 1280x720 logical area; the renderer
+// scales it to the window, so no rule below depends on the screen size.
 
 export const FIELD = { width: 1280, height: 720, groundY: 600 };
 
@@ -26,7 +26,7 @@ export const FIGHTER = {
   maxMeter: 100,
 };
 
-/** Attack data: range (px from the fighter's front), damage, startup/active/recovery frames. */
+/** Attack data: range (px from the fighter's front), damage, startup/active/recovery frames. Slash is the quick sword cut, heavy the slow overhead slash, special the sword wave that flies across the arena. */
 export const MOVES = {
   punch: { range: 92, damage: 6, startup: 5, active: 4, recovery: 9, meter: 8, knock: 140 },
   kick: { range: 128, damage: 10, startup: 9, active: 5, recovery: 14, meter: 12, knock: 260 },
@@ -45,16 +45,16 @@ export const HIT_STOP = 0.07;
 /** The fighters. P1 attacks to the right, P2 to the left. */
 export const FIGHTERS = {
   p1: {
-    name: 'KAI',
-    title: 'THE EMBER FIST',
+    name: 'KAEL',
+    title: 'THE EMBER KNIGHT',
     color: '#e5383b',
     dark: '#8f1d22',
     glow: '#ff6b5e',
     x: 320,
   },
   p2: {
-    name: 'NOVA',
-    title: 'THE STORM BLADE',
+    name: 'NYX',
+    title: 'THE STORM KNIGHT',
     color: '#2f80ed',
     dark: '#17457f',
     glow: '#6db3ff',

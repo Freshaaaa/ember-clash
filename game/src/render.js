@@ -1,8 +1,8 @@
-// The painter: a night arena, two fighters, and a HUD dense enough to read
-// at thumbnail size. Fighters are drawn from primitives (no assets), with
-// a distinct silhouette per fighter and a visible pose per move, so a still
-// frame shows who is doing what. Health bars carry big numbers; the timer
-// is the biggest number on the screen.
+// The painter: a night castle arena, two knights duelling, and a HUD dense
+// enough to read at thumbnail size. Knights are drawn from primitives (no
+// assets), with a distinct silhouette per knight and a visible pose per
+// move, so a still frame shows who is doing what. Health bars carry big
+// numbers; the timer is the biggest number on the screen.
 
 import { FIELD, FIGHTER, PALETTE, FONT, FONT_BODY, ROUND_SECONDS, ROUNDS_TO_WIN } from './config.js';
 
@@ -92,7 +92,7 @@ export function createRenderer(canvas) {
     for (let i = 0; i < 14; i++) ctx.fillRect(40 + i * 90, GROUND + 26 + (i % 3) * 22, 52, 3);
   }
 
-  /** Draw one fighter. `f` is the world fighter, `t` the screen time for idle bob. */
+  /** Draw one knight. `f` is the world fighter, `t` the screen time for idle bob. */
   function drawFighter(f, t) {
     const dir = f.facing;
     const x = f.x;
@@ -104,30 +104,39 @@ export function createRenderer(canvas) {
     const flash = f.state === 'hit' && Math.floor(f.stateT * 20) % 2 === 0;
     const main = flash ? '#ffffff' : f.color;
     const dark = f.dark;
+    const steel = '#c8ccd6';
+    const steelDark = '#8a8fa0';
     ctx.save();
     ctx.translate(x, 0);
     ctx.scale(dir, 1);
     if (f.state === 'ko') {
-      // Fallen: body flat on the ground, head to the right.
-      ctx.rotate(0);
+      // Fallen knight: body flat on the ground, helm beside, sword dropped.
       ctx.fillStyle = dark;
       rr(-58, feet - 26, 116, 26, 12);
       ctx.fill();
-      ctx.fillStyle = main;
+      ctx.fillStyle = steel;
       ctx.beginPath();
       ctx.arc(66, feet - 16, 15, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = '#222';
-      ctx.fillRect(58, feet - 22, 16, 4);
+      ctx.fillStyle = main;
+      ctx.beginPath();
+      ctx.arc(66, feet - 24, 7, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = steel;
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(-80, feet - 8);
+      ctx.lineTo(-30, feet - 4);
+      ctx.stroke();
       ctx.restore();
       return;
     }
-    // Legs.
+    // Greaves (armoured legs).
     const walking = f.state === 'walk';
     const swing = walking ? Math.sin(f.walkCycle) * 14 : 0;
     const air = f.state === 'jump';
-    ctx.strokeStyle = dark;
-    ctx.lineWidth = 13;
+    ctx.strokeStyle = steelDark;
+    ctx.lineWidth = 14;
     ctx.lineCap = 'round';
     ctx.beginPath();
     ctx.moveTo(-6, hipY + 6);
@@ -135,111 +144,174 @@ export function createRenderer(canvas) {
     ctx.moveTo(6, hipY + 6);
     ctx.lineTo(10 - swing, feet - (air ? 34 : 2));
     ctx.stroke();
-    // Kick: the front leg shoots out.
+    // Sabatons (armoured boots).
+    ctx.fillStyle = steel;
+    ctx.beginPath();
+    ctx.ellipse(-10 + swing, feet - (air ? 24 : 2), 12, 6, 0, 0, Math.PI * 2);
+    ctx.ellipse(10 - swing, feet - (air ? 32 : 2), 12, 6, 0, 0, Math.PI * 2);
+    ctx.fill();
+    // Heavy slash: the sword sweeps in a wide arc — a bright trail + the blade mid-swing.
     if (f.state === 'kick') {
-      ctx.strokeStyle = main;
-      ctx.lineWidth = 14;
+      ctx.strokeStyle = 'rgba(255,255,255,0.55)';
+      ctx.lineWidth = 6;
       ctx.beginPath();
-      ctx.moveTo(4, hipY + 8);
-      ctx.lineTo(96, hipY + 18);
+      ctx.arc(30, shoulderY + 30, 86, -1.9, 0.5);
       ctx.stroke();
-      ctx.fillStyle = '#f4f1ea';
-      ctx.beginPath();
-      ctx.arc(100, hipY + 18, 9, 0, Math.PI * 2);
-      ctx.fill();
+      drawSword(20, shoulderY + 6, 0.9, 96, main);
     }
-    // Body.
+    // Breastplate.
     ctx.fillStyle = main;
     rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
     ctx.fill();
     ctx.fillStyle = dark;
     ctx.fillRect(-24, hipY - 6, 48, 10);
-    // Head + headband.
-    ctx.fillStyle = '#f2c9a0';
+    // Centre ridge of the armour.
+    ctx.strokeStyle = 'rgba(0,0,0,0.35)';
+    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.arc(2, headY, 17, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = f.glow;
-    ctx.fillRect(-15, headY - 14, 34, 7);
-    ctx.fillRect(14, headY - 14, 16, 4);
-    ctx.fillStyle = '#1a1a1a';
-    ctx.beginPath();
-    ctx.arc(10, headY - 2, 2.6, 0, Math.PI * 2);
-    ctx.fill();
-    // Back arm.
-    ctx.strokeStyle = dark;
-    ctx.lineWidth = 11;
-    ctx.beginPath();
-    ctx.moveTo(-14, shoulderY + 12);
-    ctx.lineTo(-30, shoulderY + 42);
+    ctx.moveTo(0, shoulderY + 6);
+    ctx.lineTo(0, hipY - 6);
     ctx.stroke();
-    // Front arm: punch extends it, special charges it, block raises both.
+    // Pauldrons (shoulder plates).
+    ctx.fillStyle = steelDark;
+    ctx.beginPath();
+    ctx.arc(-18, shoulderY + 8, 11, 0, Math.PI * 2);
+    ctx.arc(18, shoulderY + 8, 11, 0, Math.PI * 2);
+    ctx.fill();
+    // Helm: a steel dome, a visor slit, a plume in the knight's colour.
+    ctx.fillStyle = steel;
+    ctx.beginPath();
+    ctx.arc(2, headY, 17, Math.PI, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.fillRect(-15, headY - 2, 34, 12);
+    ctx.fillStyle = '#1a1a1a';
+    ctx.fillRect(-12, headY + 1, 28, 3);
+    ctx.fillRect(0, headY + 1, 3, 9);
+    // Plume.
+    ctx.strokeStyle = main;
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(2, headY - 16);
+    ctx.quadraticCurveTo(10, headY - 30, 24, headY - 26);
+    ctx.stroke();
+    // Shield arm (back): a round shield, steel rim, the knight's colour at its boss.
+    const shieldX = f.state === 'block' || f.blocking ? 34 : -30;
+    const shieldY = f.state === 'block' || f.blocking ? shoulderY + 30 : shoulderY + 34;
+    ctx.fillStyle = steelDark;
+    ctx.beginPath();
+    ctx.arc(shieldX, shieldY, 24, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = steel;
+    ctx.beginPath();
+    ctx.arc(shieldX, shieldY, 20, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = main;
+    ctx.beginPath();
+    ctx.arc(shieldX, shieldY, 8, 0, Math.PI * 2);
+    ctx.fill();
+    // Sword arm (front): the blade's angle and glow depend on the move.
     if (f.state === 'punch') {
-      ctx.strokeStyle = main;
-      ctx.lineWidth = 12;
+      // Quick slash: blade level, driven forward, with a white slash trail.
+      ctx.strokeStyle = 'rgba(255,255,255,0.6)';
+      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(14, shoulderY + 12);
-      ctx.lineTo(88, shoulderY + 16);
+      ctx.arc(30, shoulderY + 18, 70, -1.2, 0.9);
       ctx.stroke();
-      ctx.fillStyle = '#f4f1ea';
-      ctx.beginPath();
-      ctx.arc(92, shoulderY + 16, 10, 0, Math.PI * 2);
-      ctx.fill();
+      drawSword(22, shoulderY + 14, 0.12, 92, main);
     } else if (f.state === 'special') {
+      // Sword wave: the blade is raised and charging, glowing at the tip.
       const charge = 0.6 + 0.4 * Math.sin(t * 18);
-      const sg = ctx.createRadialGradient(30, shoulderY + 20, 2, 30, shoulderY + 20, 26 * charge + 10);
+      const sg = ctx.createRadialGradient(30, shoulderY - 46, 2, 30, shoulderY - 46, 30 * charge + 12);
       sg.addColorStop(0, '#fff');
       sg.addColorStop(0.5, f.glow);
       sg.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = sg;
       ctx.beginPath();
-      ctx.arc(30, shoulderY + 20, 26 * charge + 10, 0, Math.PI * 2);
+      ctx.arc(30, shoulderY - 46, 30 * charge + 12, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = main;
-      ctx.lineWidth = 11;
-      ctx.beginPath();
-      ctx.moveTo(14, shoulderY + 12);
-      ctx.lineTo(34, shoulderY + 20);
-      ctx.stroke();
+      drawSword(18, shoulderY + 10, -1.35, 84, main);
     } else if (f.state === 'block' || f.blocking) {
-      ctx.strokeStyle = '#cdd3e0';
-      ctx.lineWidth = 11;
-      ctx.beginPath();
-      ctx.moveTo(14, shoulderY + 12);
-      ctx.lineTo(34, shoulderY + 34);
-      ctx.moveTo(-12, shoulderY + 12);
-      ctx.lineTo(30, shoulderY + 40);
-      ctx.stroke();
-      ctx.strokeStyle = 'rgba(205,211,224,0.5)';
-      ctx.lineWidth = 3;
-      ctx.beginPath();
-      ctx.arc(30, shoulderY + 26, 30, -1.1, 1.1);
-      ctx.stroke();
+      // Guard: the sword is held across the body behind the shield.
+      drawSword(10, shoulderY + 16, 0.7, 58, main);
     } else {
-      ctx.strokeStyle = main;
-      ctx.lineWidth = 11;
-      ctx.beginPath();
-      ctx.moveTo(14, shoulderY + 12);
-      ctx.lineTo(28, shoulderY + 44);
-      ctx.stroke();
+      // At rest: the sword is held down and forward, point to the ground.
+      drawSword(16, shoulderY + 14, 0.85, 62, main);
     }
     ctx.restore();
   }
 
+  /** A sword from (hx, hy): the hilt at the hand, the blade at `angle` radians from horizontal, `len` long. */
+  function drawSword(hx, hy, angle, len, accent) {
+    const tipX = hx + Math.cos(angle) * len;
+    const tipY = hy + Math.sin(angle) * len;
+    // Blade.
+    ctx.strokeStyle = '#eef1f6';
+    ctx.lineWidth = 6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(tipX, tipY);
+    ctx.stroke();
+    // Fuller (the blade's centre line).
+    ctx.strokeStyle = 'rgba(120,130,150,0.7)';
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(hx + 4, hy);
+    ctx.lineTo(tipX - 6, tipY);
+    ctx.stroke();
+    // Crossguard.
+    const gx = hx + Math.cos(angle) * 8;
+    const gy = hy + Math.sin(angle) * 8;
+    const px = Math.cos(angle + Math.PI / 2);
+    const py = Math.sin(angle + Math.PI / 2);
+    ctx.strokeStyle = '#8a6d2f';
+    ctx.lineWidth = 5;
+    ctx.beginPath();
+    ctx.moveTo(gx - px * 10, gy - py * 10);
+    ctx.lineTo(gx + px * 10, gy + py * 10);
+    ctx.stroke();
+    // Grip + pommel.
+    ctx.strokeStyle = '#4a3220';
+    ctx.lineWidth = 6;
+    ctx.beginPath();
+    ctx.moveTo(hx, hy);
+    ctx.lineTo(hx - Math.cos(angle) * 10, hy - Math.sin(angle) * 10);
+    ctx.stroke();
+    ctx.fillStyle = accent;
+    ctx.beginPath();
+    ctx.arc(hx - Math.cos(angle) * 12, hy - Math.sin(angle) * 12, 4, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   function drawProjectiles(projectiles) {
+    // A sword wave: a crescent of energy in the owner's colour, flying point-first.
     for (const p of projectiles) {
-      const g = ctx.createRadialGradient(p.x, p.y, 2, p.x, p.y, 34);
+      const dir = Math.sign(p.vx) || 1;
+      ctx.save();
+      ctx.translate(p.x, p.y);
+      ctx.scale(dir, 1);
+      const g = ctx.createRadialGradient(0, 0, 2, 0, 0, 36);
       g.addColorStop(0, '#fff');
-      g.addColorStop(0.35, p.owner.glow);
+      g.addColorStop(0.4, p.owner.glow);
       g.addColorStop(1, 'rgba(0,0,0,0)');
       ctx.fillStyle = g;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 34, 0, Math.PI * 2);
+      ctx.arc(0, 0, 36, 0, Math.PI * 2);
       ctx.fill();
+      // Crescent blade.
       ctx.fillStyle = p.owner.color;
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 13, 0, Math.PI * 2);
+      ctx.arc(0, 0, 20, -1.1, 1.1);
+      ctx.arc(8, 0, 16, 1.1, -1.1, true);
+      ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.beginPath();
+      ctx.arc(2, 0, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
     }
   }
 
@@ -343,7 +415,7 @@ export function createRenderer(canvas) {
     ctx.textAlign = 'center';
     ctx.font = `600 12px ${FONT_BODY}`;
     ctx.fillStyle = 'rgba(244,241,234,0.6)';
-    ctx.fillText('P1  A/D move · W jump · S block · F punch · G kick · H fireball      |      P2  ←/→ move · ↑ jump · ↓ block · K punch · L kick · ; fireball', W / 2, H - 14);
+    ctx.fillText('P1  A/D move · W jump · S shield · F slash · G heavy slash · H sword wave      |      P2  ←/→ move · ↑ jump · ↓ shield · K slash · L heavy slash · ; sword wave', W / 2, H - 14);
   }
 
   function drawBanner(text, sub, color) {
@@ -377,11 +449,11 @@ export function createRenderer(canvas) {
     ctx.shadowBlur = 0;
     ctx.font = `700 24px ${FONT_BODY}`;
     ctx.fillStyle = '#fff';
-    ctx.fillText('TWO FIGHTERS. ONE ARENA. BEST OF THREE.', W / 2, 312);
+    ctx.fillText('TWO KNIGHTS. ONE ARENA. BEST OF THREE.', W / 2, 312);
     // Fighter cards.
     const cards = [
-      { name: 'KAI', title: 'THE EMBER FIST', color: '#e5383b', x: W / 2 - 320, keys: 'A/D · W · S · F · G · H' },
-      { name: 'NOVA', title: 'THE STORM BLADE', color: '#2f80ed', x: W / 2 + 40, keys: '←/→ · ↑ · ↓ · K · L · ;' },
+      { name: 'KAEL', title: 'THE EMBER KNIGHT', color: '#e5383b', x: W / 2 - 320, keys: 'A/D · W · S · F · G · H' },
+      { name: 'NYX', title: 'THE STORM KNIGHT', color: '#2f80ed', x: W / 2 + 40, keys: '←/→ · ↑ · ↓ · K · L · ;' },
     ];
     for (const c of cards) {
       ctx.fillStyle = 'rgba(12,12,20,0.78)';
@@ -406,7 +478,7 @@ export function createRenderer(canvas) {
     ctx.fillText('PRESS SPACE OR CLICK TO FIGHT', W / 2, 556);
     ctx.font = `600 13px ${FONT_BODY}`;
     ctx.fillStyle = PALETTE.muted;
-    ctx.fillText('Punch 6 dmg · Kick 10 dmg · Fireball 14 dmg (50 meter) · Block cuts any hit to 1', W / 2, 586);
+    ctx.fillText('Slash 6 dmg · Heavy slash 10 dmg · Sword wave 14 dmg (50 meter) · Shield cuts any hit to 1', W / 2, 586);
   }
 
   function drawOver(s) {

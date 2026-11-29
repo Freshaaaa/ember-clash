@@ -4,16 +4,16 @@
 [![rank](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/rank.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200)
 [![reward](https://make.fun/badge/best-two-player-fighting-game-20261129-1200/reward.svg)](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200)
 
-**EMBER CLASH** — Kai (the Ember Fist, crimson) versus Nova (the Storm Blade, blue) in a torch-lit night arena. Two fighters on one screen, health bars with big numbers, a 99-second timer, best-of-3 rounds, and a round that ends with a named winner.
+**EMBER CLASH** — Sir Kael (the Ember Knight, crimson) versus Sir Nyx (the Storm Knight, blue) in a torch-lit castle arena. Two knights on one screen, health bars with big numbers, a 99-second timer, best-of-3 rounds, and a round that ends with a named winner.
 
-## The fight
+## The duel
 
-- **Punch** — 6 dmg, 92px reach, 5-frame startup. Fast, safe, builds meter.
-- **Kick** — 10 dmg, 128px reach, 9-frame startup. The spacing tool.
-- **Fireball special** — 14 dmg, 640px/s projectile, costs 50 meter. Meter builds on every hit you land or take.
-- **Block** — cuts any hit to 1 damage and stops knockback. Hold it, don't mash it.
-- **Jump** — cross up, dodge a fireball, or escape the corner.
-- **Hit-stop, sparks, knockback** — every clean hit freezes both fighters for 0.07s so it lands on screen.
+- **Slash** — 6 dmg, 92px reach, 5-frame startup. A quick sword cut.
+- **Heavy slash** — 10 dmg, 128px reach, 9-frame startup. A wide overhead arc.
+- **Sword wave** — 14 dmg, 640px/s crescent of energy, costs 50 meter. Meter builds on every hit you land or take.
+- **Shield** — cuts any hit to 1 damage and stops knockback. Hold it, don't mash it.
+- **Jump** — cross up, dodge a sword wave, or escape the corner.
+- **Hit-stop, sparks, knockback** — every clean hit freezes both knights for 0.07s so it lands on screen.
 
 ## Controls
 
@@ -35,9 +35,9 @@ No network, no assets, no build step: `game/` is plain static files (HTML + ES m
 
 ## Screenshots
 
-1. `1-start.jpg` — title screen, both fighters facing off.
-2. `2-play.jpg` — mid-fight: Kai's kick connects while Nova blocks.
-3. `3-special.jpg` — Kai's fireball crosses the arena as Nova jumps.
-4. `4-end.jpg` — KO: Nova down, Kai takes the round.
+1. `1-start.jpg` — title screen, both knights facing off.
+2. `2-play.jpg` — mid-duel: Kael's heavy slash connects while Nyx raises his shield.
+3. `3-special.jpg` — Kael's sword wave crosses the arena as Nyx jumps.
+4. `4-end.jpg` — KO: Nyx down, Kael takes the round.
 
 Built for [make.fun](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200) — "Make the best two-player fighting game", $100, top 50 share the prize.

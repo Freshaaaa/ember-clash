@@ -1,6 +1,6 @@
 // Screenshot staging: each named scene drives the world to one frozen
 // moment, paints it twice and sets window.__shotReady. The scenes are the
-// game's own states, not mock-ups: a real punch, a real fireball, a real KO.
+// game's own states, not mock-ups: a real slash, a real sword wave, a real KO.
 
 import { FIGHTER, STEP } from './config.js';
 import { SCREEN_TITLE, SCREEN_PLAY, SCREEN_OVER } from './render.js';

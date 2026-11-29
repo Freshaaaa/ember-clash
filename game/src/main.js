@@ -69,7 +69,7 @@ function runGame() {
     world.reset();
     accumulator = 0;
     screen = SCREEN_PLAY;
-    announce('Fight! Kai versus Nova. First to two rounds.');
+    announce('Fight! Kael versus Nyx. First to two rounds.');
   }
 
   function endMatch() {

@@ -5,10 +5,10 @@
 // screenshots/ from beside this file to /output and writes /output/dossier.json,
 // the summary the judge reads, with the vendored make.fun library.
 //
-// EMBER CLASH: Kai (the Ember Fist, crimson) versus Nova (the Storm Blade,
-// blue) in a night arena. Health bars with big numbers, a 99-second timer,
-// best-of-3 rounds, punch (6 dmg, 92px), kick (10 dmg, 128px), a fireball
-// special (14 dmg, 50 meter), block (cuts any hit to 1), jumps, hit-stop,
+// EMBER CLASH: Kael (the Ember Knight, crimson) versus Nyx (the Storm Knight,
+// blue) in a night castle arena. Health bars with big numbers, a 99-second timer,
+// best-of-3 rounds, slash (6 dmg, 92px), heavy slash (10 dmg, 128px), a sword
+// wave special (14 dmg, 50 meter), shield (cuts any hit to 1), jumps, hit-stop,
 // sparks and a KO that ends the round with a named winner. P1 plays on
 // A/D/W/S + F/G/H; P2 on the arrow keys + K/L/;.
 // Put your 3 or 4 PNG or JPEG screenshots in screenshots/ (the first by name
