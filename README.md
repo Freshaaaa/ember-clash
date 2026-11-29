@@ -17,10 +17,10 @@
 
 ## Controls
 
-| | Move | Jump | Block | Punch | Kick | Fireball |
+| | Move | Jump | Block | Slash | Heavy | Wave |
 |---|---|---|---|---|---|---|
-| **P1 — KAI** | A / D | W | S | F | G | H |
-| **P2 — NOVA** | ← / → | ↑ | ↓ | K | L | ; |
+| **P1 — KAEL** | A / D | W | S | F | G | H |
+| **P2 — NYX** | ← / → | ↑ | ↓ | K | L | ; |
 
 Space or click to start / rematch. P or Esc to pause.
 
@@ -37,7 +37,7 @@ No network, no assets, no build step: `game/` is plain static files (HTML + ES m
 
 1. `1-start.jpg` — title screen, both knights facing off.
 2. `2-play.jpg` — mid-duel: Kael's heavy slash connects while Nyx raises his shield.
-3. `3-special.jpg` — Kael's sword wave crosses the arena as Nyx jumps.
+3. `3-heavy.jpg` — Kael's heavy slash overhead, Nyx blocking with his shield.
 4. `4-end.jpg` — KO: Nyx down, Kael takes the round.
 
 Built for [make.fun](https://make.fun/bounty/best-two-player-fighting-game-20261129-1200) — "Make the best two-player fighting game", $100, top 50 share the prize.
