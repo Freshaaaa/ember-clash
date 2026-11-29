@@ -159,10 +159,27 @@ export function createRenderer(canvas) {
       ctx.stroke();
       drawSword(20, shoulderY + 6, 0.9, 96, main);
     }
-    // Breastplate.
-    ctx.fillStyle = main;
+    // Breastplate: full plate armour in steel, with a tabard in the
+    // knight's colour down the chest so the two knights stay distinct.
+    ctx.fillStyle = flash ? '#ffffff' : steel;
     rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
     ctx.fill();
+    ctx.strokeStyle = steelDark;
+    ctx.lineWidth = 2;
+    rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
+    ctx.stroke();
+    // Tabard.
+    ctx.fillStyle = main;
+    ctx.beginPath();
+    ctx.moveTo(-13, shoulderY + 4);
+    ctx.lineTo(13, shoulderY + 4);
+    ctx.lineTo(11, hipY - 4);
+    ctx.lineTo(-11, hipY - 4);
+    ctx.closePath();
+    ctx.fill();
+    // Gorget (the steel collar at the neck) and belt.
+    ctx.fillStyle = flash ? '#ffffff' : steelDark;
+    ctx.fillRect(-14, shoulderY - 4, 28, 8);
     ctx.fillStyle = dark;
     ctx.fillRect(-24, hipY - 6, 48, 10);
     // Centre ridge of the armour.
