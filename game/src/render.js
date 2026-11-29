@@ -92,6 +92,25 @@ export function createRenderer(canvas) {
     for (let i = 0; i < 14; i++) ctx.fillRect(40 + i * 90, GROUND + 26 + (i % 3) * 22, 52, 3);
   }
 
+  /** A metallic gradient: bright where the light hits (top-left), dark where
+   *  the surface curves away (bottom-right). This is what makes the armour
+   *  read as 3D instead of flat. */
+  function metal(x, y, w, h, bright, dark) {
+    const g = ctx.createLinearGradient(x, y, x + w, y + h);
+    g.addColorStop(0, bright);
+    g.addColorStop(0.55, '#c8ccd6');
+    g.addColorStop(1, dark);
+    return g;
+  }
+
+  /** A small specular highlight: a soft white blob that sells the curve. */
+  function glint(x, y, rx, ry, alpha = 0.55) {
+    ctx.fillStyle = `rgba(255,255,255,${alpha})`;
+    ctx.beginPath();
+    ctx.ellipse(x, y, rx, ry, -0.5, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
   /** Draw one knight. `f` is the world fighter, `t` the screen time for idle bob. */
   function drawFighter(f, t) {
     const dir = f.facing;
@@ -106,6 +125,14 @@ export function createRenderer(canvas) {
     const dark = f.dark;
     const steel = '#c8ccd6';
     const steelDark = '#8a8fa0';
+    // Ground shadow: a soft ellipse under the boots. It anchors the knight
+    // to the arena and is the cheapest depth cue there is.
+    ctx.save();
+    ctx.fillStyle = 'rgba(0,0,0,0.35)';
+    ctx.beginPath();
+    ctx.ellipse(x, feet + 6, 42, 8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
     ctx.save();
     ctx.translate(x, 0);
     ctx.scale(dir, 1);
@@ -131,7 +158,7 @@ export function createRenderer(canvas) {
       ctx.restore();
       return;
     }
-    // Greaves (armoured legs).
+    // Greaves (armoured legs), with a bright edge on the front so the metal reads as round, not flat.
     const walking = f.state === 'walk';
     const swing = walking ? Math.sin(f.walkCycle) * 14 : 0;
     const air = f.state === 'jump';
@@ -143,6 +170,14 @@ export function createRenderer(canvas) {
     ctx.lineTo(-10 + swing, feet - (air ? 26 : 2));
     ctx.moveTo(6, hipY + 6);
     ctx.lineTo(10 - swing, feet - (air ? 34 : 2));
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,255,255,0.45)';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(-9, hipY + 8);
+    ctx.lineTo(-13 + swing, feet - (air ? 26 : 4));
+    ctx.moveTo(3, hipY + 8);
+    ctx.lineTo(7 - swing, feet - (air ? 34 : 4));
     ctx.stroke();
     // Sabatons (armoured boots).
     ctx.fillStyle = steel;
@@ -159,15 +194,17 @@ export function createRenderer(canvas) {
       ctx.stroke();
       drawSword(20, shoulderY + 6, 0.9, 96, main);
     }
-    // Breastplate: full plate armour in steel, with a tabard in the
-    // knight's colour down the chest so the two knights stay distinct.
-    ctx.fillStyle = flash ? '#ffffff' : steel;
+    // Breastplate: full plate armour, shaded like curved metal — bright at
+    // the top-left where the light hits, dark at the bottom-right — with a
+    // tabard in the knight's colour down the chest so the two stay distinct.
+    ctx.fillStyle = flash ? '#ffffff' : metal(-24, shoulderY, 48, hipY - shoulderY + 12, '#eef1f6', '#5d6274');
     rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
     ctx.fill();
     ctx.strokeStyle = steelDark;
     ctx.lineWidth = 2;
     rr(-24, shoulderY, 48, hipY - shoulderY + 12, 12);
     ctx.stroke();
+    if (!flash) glint(-10, shoulderY + 10, 8, 5, 0.5);
     // Tabard.
     ctx.fillStyle = main;
     ctx.beginPath();
@@ -189,18 +226,29 @@ export function createRenderer(canvas) {
     ctx.moveTo(0, shoulderY + 6);
     ctx.lineTo(0, hipY - 6);
     ctx.stroke();
-    // Pauldrons (shoulder plates).
-    ctx.fillStyle = steelDark;
-    ctx.beginPath();
-    ctx.arc(-18, shoulderY + 8, 11, 0, Math.PI * 2);
-    ctx.arc(18, shoulderY + 8, 11, 0, Math.PI * 2);
-    ctx.fill();
-    // Helm: a steel dome, a visor slit, a plume in the knight's colour.
-    ctx.fillStyle = steel;
+    // Pauldrons (shoulder plates): domed, so a radial gradient sells the curve.
+    for (const px of [-18, 18]) {
+      const pg = ctx.createRadialGradient(px - 4, shoulderY + 4, 1, px, shoulderY + 8, 13);
+      pg.addColorStop(0, '#eef1f6');
+      pg.addColorStop(0.6, steel);
+      pg.addColorStop(1, '#5d6274');
+      ctx.fillStyle = pg;
+      ctx.beginPath();
+      ctx.arc(px, shoulderY + 8, 11, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Helm: a steel dome with a radial gradient — bright at the crown, dark
+    // at the rim — plus a glint. A visor slit and a plume in the knight's colour.
+    const hg = ctx.createRadialGradient(2 - 5, headY - 6, 1, 2, headY, 20);
+    hg.addColorStop(0, '#ffffff');
+    hg.addColorStop(0.45, steel);
+    hg.addColorStop(1, '#5d6274');
+    ctx.fillStyle = flash ? '#ffffff' : hg;
     ctx.beginPath();
     ctx.arc(2, headY, 17, Math.PI, 0);
     ctx.closePath();
     ctx.fill();
+    ctx.fillStyle = flash ? '#ffffff' : metal(-15, headY - 2, 34, 12, '#eef1f6', '#6a6f80');
     ctx.fillRect(-15, headY - 2, 34, 12);
     ctx.fillStyle = '#1a1a1a';
     ctx.fillRect(-12, headY + 1, 28, 3);
@@ -213,14 +261,19 @@ export function createRenderer(canvas) {
     ctx.moveTo(2, headY - 16);
     ctx.quadraticCurveTo(10, headY - 30, 24, headY - 26);
     ctx.stroke();
-    // Shield arm (back): a round shield, steel rim, the knight's colour at its boss.
+    // Shield arm (back): a round shield, domed like a real buckler — radial
+    // gradient from a bright boss to a dark rim, plus a glint at the top.
     const shieldX = f.state === 'block' || f.blocking ? 34 : -30;
     const shieldY = f.state === 'block' || f.blocking ? shoulderY + 30 : shoulderY + 34;
     ctx.fillStyle = steelDark;
     ctx.beginPath();
     ctx.arc(shieldX, shieldY, 24, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = steel;
+    const shg = ctx.createRadialGradient(shieldX - 7, shieldY - 7, 1, shieldX, shieldY, 22);
+    shg.addColorStop(0, '#ffffff');
+    shg.addColorStop(0.5, steel);
+    shg.addColorStop(1, '#6a6f80');
+    ctx.fillStyle = shg;
     ctx.beginPath();
     ctx.arc(shieldX, shieldY, 20, 0, Math.PI * 2);
     ctx.fill();
@@ -228,6 +281,7 @@ export function createRenderer(canvas) {
     ctx.beginPath();
     ctx.arc(shieldX, shieldY, 8, 0, Math.PI * 2);
     ctx.fill();
+    glint(shieldX - 7, shieldY - 8, 5, 3, 0.6);
     // Sword arm (front): the blade's angle and glow depend on the move.
     if (f.state === 'punch') {
       // Quick slash: blade level, driven forward, with a white slash trail.
