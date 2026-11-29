@@ -33,6 +33,19 @@ export function stageShot(name, world) {
     drive(world, 8, IDLE);
     return { screen: SCREEN_PLAY, best: 0 };
   }
+  if (name === 'heavy') {
+    // Kael winds up an overhead heavy slash; Nyx holds her shield up to block it.
+    world.reset();
+    s.introT = 0;
+    s.p1.meter = 34;
+    s.p2.meter = 22;
+    drive(world, 45, { p1: { move: 1 }, p2: { move: -1 } });
+    // Nyx blocks; Kael starts the heavy slash.
+    drive(world, 1, { p1: { move: 0, kick: true }, p2: { move: 0, block: true } });
+    // Freeze mid-swing: the blade is high overhead, Nyx still blocking.
+    drive(world, 8, { p1: { move: 0 }, p2: { move: 0, block: true } });
+    return { screen: SCREEN_PLAY, best: 0 };
+  }
   if (name === 'special') {
     // P1 builds meter, then fires a fireball across the arena; P2 jumps to dodge.
     world.reset();

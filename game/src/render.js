@@ -384,6 +384,18 @@ export function createRenderer(canvas) {
   const waveLight = new THREE.PointLight(0xffffff, 0, 260, 1.6);
   scene.add(waveLight);
 
+  // Heavy-slash arcs: a bright white sweep that follows the blade while a
+  // knight is mid heavy-slash. One per fighter, pooled.
+  const arcGeo = new THREE.TorusGeometry(78, 4, 8, 32, Math.PI * 0.7);
+  const arcs = [];
+  for (let i = 0; i < 2; i++) {
+    const mat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0 });
+    const m = new THREE.Mesh(arcGeo, mat);
+    m.visible = false;
+    scene.add(m);
+    arcs.push(m);
+  }
+
   // Sparks: small glowing spheres, pooled.
   const sparkGeo = new THREE.SphereGeometry(1, 8, 6);
   const sparks = [];
@@ -610,6 +622,21 @@ export function createRenderer(canvas) {
       waveLight.intensity = 600;
     }
     if (s.projectiles.length === 0) waveLight.intensity = 0;
+    // Heavy-slash arcs: one per fighter, visible only mid-swing.
+    const fighters = [s.p1, s.p2];
+    for (let i = 0; i < arcs.length; i++) {
+      const f = fighters[i];
+      const m = arcs[i];
+      if (f.state !== 'kick') {
+        m.visible = false;
+        continue;
+      }
+      const p = Math.min(1, f.stateT / 0.45);
+      m.visible = true;
+      m.position.set(toX(f.x) + f.facing * 20, toY(f.y) + 105, 40);
+      m.rotation.z = f.facing === 1 ? -0.4 - p * 1.2 : Math.PI + 0.4 + p * 1.2;
+      m.material.opacity = 0.6 * (1 - p * 0.4);
+    }
     // Sparks.
     for (let i = 0; i < sparks.length; i++) {
       const sp = s.sparks[i];
